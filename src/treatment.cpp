@@ -509,7 +509,7 @@ namespace rxtools {
                 double thisba = g.nodes[i].dbh / 2 / 100;
                 thisba *= thisba;
                 thisba *= M_PI;
-                double score = std::abs(thisba - targettph) / std::max(std::abs(targettph), 1e-9); + std::abs(thisba / g.nodes[i].area - targetcc) / std::max(std::abs(targetcc), 1e-9);;
+                double score = std::abs(thisba - targettph) / std::max(std::abs(targettph), 1e-9) + std::abs(thisba / g.nodes[i].area - targetcc) / std::max(std::abs(targetcc), 1e-9);
                 weights[i] = 1.0 / std::max(score, 1e-9);
             }
             std::vector<weightedNode> nodes(g.nodes.size());
