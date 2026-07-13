@@ -4,6 +4,12 @@ namespace rxtools {
     ProjectArea::ProjectArea(std::string lidarDatasetPath, std::string projectPolygonPath, std::string aetPath, std::string cwdPath, std::string tmnPath, int nThread, std::string lmuPath, std::string lmuParam) {
         lidarDataset = processedfolder::readProcessedFolder(lidarDatasetPath);
 
+        processedfolder::LapisFolder* isSupported = dynamic_cast<processedfolder::LapisFolder*>(lidarDataset.get());
+        if (!isSupported) {
+            std::cerr << "Watershed polygons currently only supported for Lapis processed folders. Aborting.\n";
+            throw std::runtime_error("Unsupported processed folder type");
+        }
+
         projectPoly = lapis::VectorDataset<lapis::MultiPolygon>(projectPolygonPath);
         if (!projectPoly.crs().isConsistent(lidarDataset->crs()))
             projectPoly.projectInPlace(lidarDataset->crs());
@@ -348,16 +354,22 @@ namespace rxtools {
         }
     }
 
-    void ProjectArea::setTaos(lapis::lico::TaoDbhGetter<lapis::VectorDataset<lapis::Point>> dbhGetter, int nThread) {
+    void ProjectArea::setTaos(lapis::lico::TaoDbhGetter<lapis::VectorDataset<lapis::MultiPolygon>> dbhGetter, int nThread, std::optional<lapis::coord_t> fixedRadiusMeters) {
         if (allTaosInit)
             throw std::runtime_error("Taos have already been initialized");
 
-        rxtools::TaoGetters<lapis::VectorDataset<lapis::Point>> getters = rxtools::TaoGetters<lapis::VectorDataset<lapis::Point>>(
-            lapis::lico::alwaysAdd<lapis::VectorDataset<lapis::Point>>,
-            lidarDataset->coordGetter(),
-            lidarDataset->heightGetter(),
-            lidarDataset->radiusGetter(),
-            lidarDataset->areaGetter(),
+        if (fixedRadiusMeters.has_value()) {
+            fixedRadiusMeters = lapis::linearUnitPresets::meter.convertOneToThis(fixedRadiusMeters.value(), lidarDataset->units());
+        }
+        auto radiusGetter = fixedRadiusMeters ? lapis::lico::FixedRadius<lapis::VectorDataset<lapis::MultiPolygon>>(fixedRadiusMeters.value()) :
+            lidarDataset->radiusGetterPolygon();
+
+        rxtools::TaoGetters<lapis::VectorDataset<lapis::MultiPolygon>> getters = rxtools::TaoGetters<lapis::VectorDataset<lapis::MultiPolygon>>(
+            lapis::lico::alwaysAdd<lapis::VectorDataset<lapis::MultiPolygon>>,
+            lidarDataset->coordGetterPolygon(),
+            lidarDataset->heightGetterPolygon(),
+            radiusGetter,
+            lidarDataset->areaGetterPolygon(),
             //TODO: at some point it would be good to not implicitly assume height units are not in meters.
             dbhGetter
         );
@@ -371,10 +383,10 @@ namespace rxtools {
                 continue;
             if (!e.value().overlaps(projectPoly.extent()))
                 continue;
-            if (!lidarDataset->highPoints(i).has_value())
+            if (!lidarDataset->watershedPolygons(i).has_value())
                 continue;
 
-            auto d = lapis::VectorDataset<lapis::Point>(lidarDataset->highPoints(i).value().string());
+            auto d = lapis::VectorDataset<lapis::MultiPolygon>(lidarDataset->watershedPolygons(i).value().string());
 
             #pragma omp critical
             {

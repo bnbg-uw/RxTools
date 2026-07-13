@@ -52,7 +52,7 @@ namespace rxtools {
 
         std::vector<std::pair<lapis::Extent, TaoList>>& getTaos();
 
-        void setTaos(lapis::lico::TaoDbhGetter<lapis::VectorDataset<lapis::Point>> dbhGetter, int nThread);
+        void setTaos(lapis::lico::TaoDbhGetter<lapis::VectorDataset<lapis::MultiPolygon>> dbhGetter, int nThread, std::optional<lapis::coord_t> fixedRadiusMeters);
 
     private:
         std::vector<std::pair<lapis::Extent, TaoList>> allTaos{};
