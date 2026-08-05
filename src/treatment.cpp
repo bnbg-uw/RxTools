@@ -501,15 +501,15 @@ namespace rxtools {
             if (targets.cc == 0 || targets.tph == 0) {
                 throw std::runtime_error("Cannot use getWeightedOrderByRatios if target cc or tph is 0");
             }
-            auto targettph = (targets.ba * area * 10000) / (targets.tph * area);
-            auto targetcc =  (targets.ba * area * 10000) / (targets.cc * 10000 * area);
+            auto targettph = targets.ba / targets.tph;
+            auto targetcc = targets.ba / (targets.cc * 10000);
 
             std::vector<double> weights(g.nodes.size(), 0.);
             for (size_t i = 0; i < g.nodes.size(); ++i) {
                 double thisba = g.nodes[i].dbh / 2 / 100;
                 thisba *= thisba;
                 thisba *= M_PI;
-                double score = std::abs(thisba - targettph) + std::abs(thisba / g.nodes[i].area - targetcc);
+                double score = std::abs(thisba - targettph) / std::max(std::abs(targettph), 1e-9) + std::abs(thisba / g.nodes[i].area - targetcc) / std::max(std::abs(targetcc), 1e-9);
                 weights[i] = 1.0 / std::max(score, 1e-9);
             }
             std::vector<weightedNode> nodes(g.nodes.size());

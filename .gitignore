@@ -35,3 +35,8 @@ build/
 /imgui.ini
 /src/test/testfiles/output/
 /src/test/TestData/
+/buildrxtools.bat
+/.gitignore
+/src/ProcessedFolder
+/src/lico
+/src/LapisGis
