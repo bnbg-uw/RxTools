@@ -100,12 +100,14 @@ namespace rxtools {
         // create ridge groups
         auto tpi = lapis::Raster<double>(processedfolder::stringOrThrow(lds->tpi(tpiDist, lapis::linearUnitPresets::meter)));
         tpi = lapis::cropRaster(tpi, aet, lapis::SnapType::out);
+        tpi.maskByVector(projectPoly);
         if (lds->type() == processedfolder::RunType::fusion) {
             tpi = tpi / 100; //technically, tpi needs to be converted to metric if elevation is in feet, but thats a you problem later...
         }
 
         auto aspect = lapis::Raster<double>(processedfolder::stringOrThrow(lds->aspect(aspDist, lapis::linearUnitPresets::meter)));
         aspect = lapis::cropRaster(aspect, aet, lapis::SnapType::out);
+        aspect.maskByVector(projectPoly);
 
         auto ridge = tpi > ridgeSep;
         for (lapis::cell_t c = 0; c < ridge.ncell(); ++c) {
@@ -241,12 +243,29 @@ namespace rxtools {
         return lmuNibble;
     }
 
-    void ProjectArea::subdivideLmus(std::string climateClassPath, int nThread) {
-        auto cc = lapis::Raster<int>(climateClassPath);
-        cc = lapis::resampleRaster(cc, lmuIds, lapis::ExtractMethod::near);
-        lmuIds = lmuIds * 100;
-        lmuIds = lmuIds + cc;
-        std::cout << "climate done \n";
+    void ProjectArea::subdivideLmus(std::string climateClassPath, int nThread, bool noClimateClasses) {
+        if (!noClimateClasses) {
+            auto cc = lapis::Raster<int>(climateClassPath);
+            cc = lapis::resampleRaster(cc, lmuIds, lapis::ExtractMethod::near);
+
+            bool climateHasValues = false;
+            for (lapis::cell_t cell : lapis::CellIterator(cc)) {
+                if (cc.atCellUnsafe(cell).has_value()) {
+                    climateHasValues = true;
+                    break;
+                }
+            }
+
+            if (!climateHasValues) {
+                std::cerr << "Climate raster has no intersection with LMUs. Aborting. Run with --noClimateClasses to skip this step.\n";
+                throw std::runtime_error("Climate raster has no values");
+            }
+
+
+            lmuIds = lmuIds * 100;
+            lmuIds = lmuIds + cc;
+            std::cout << "climate done \n";
+        }
 
         std::unordered_map<lapis::cell_t, int> regionArea;
         for (lapis::cell_t c = 0; c < lmuIds.ncell(); ++c) {
@@ -358,10 +377,11 @@ namespace rxtools {
         if (allTaosInit)
             throw std::runtime_error("Taos have already been initialized");
 
+        lapis::coord_t fixedRadius = -1;
         if (fixedRadiusMeters.has_value()) {
-            fixedRadiusMeters = lapis::linearUnitPresets::meter.convertOneToThis(fixedRadiusMeters.value(), lidarDataset->units());
+            fixedRadius = lapis::linearUnitPresets::meter.convertOneFromThis(fixedRadiusMeters.value(), lidarDataset->units());
         }
-        auto radiusGetter = fixedRadiusMeters ? lapis::lico::FixedRadius<lapis::VectorDataset<lapis::MultiPolygon>>(fixedRadiusMeters.value()) :
+        auto radiusGetter = fixedRadiusMeters ? lapis::lico::FixedRadius<lapis::VectorDataset<lapis::MultiPolygon>>(fixedRadius) :
             lidarDataset->radiusGetterPolygon();
 
         rxtools::TaoGetters<lapis::VectorDataset<lapis::MultiPolygon>> getters = rxtools::TaoGetters<lapis::VectorDataset<lapis::MultiPolygon>>(

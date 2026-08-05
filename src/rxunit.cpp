@@ -13,6 +13,8 @@ namespace rxtools {
         areaHa /= 10000.0;
 
         taos = TaoList(tl.crs());
+        treatedTaos = TaoList(tl.crs());
+
         for (int i = 0; i < tl.size(); i++) {
             if (unitMask.extract(tl.x(i), tl.y(i), lapis::ExtractMethod::near).has_value())
                 taos.addTao(tl.xy(i), tl.height(i), tl.radius(i), tl.area(i), tl.dbh(i));

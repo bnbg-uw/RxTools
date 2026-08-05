@@ -66,6 +66,7 @@ namespace rxtools {
 
     template<class DATASET>
     TaoList::TaoList(DATASET t, TaoGetters<DATASET> g) {
+        _xy.crs = t.crs();
         for (auto f : t) {
             if (g.predicate(f)) {
                 addTao(g.xy(f), g.height(f), g.radius(f), g.area(f), g.dbh(f));
@@ -76,6 +77,7 @@ namespace rxtools {
     template<class DATASET>
     TaoList::TaoList(std::string f, TaoGetters<DATASET>  g) {
         DATASET dataset(f);
+        _xy.crs = dataset.crs();
         for (auto f : dataset) {
             if (g.predicate(f)) {
                 addTao(g.xy(f), g.height(f), g.radius(f), g.area(f), g.dbh(f));

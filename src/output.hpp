@@ -18,14 +18,14 @@ namespace rxtools {
         Output() {}
         Output(lapis::Alignment outAlign) : ids(outAlign), lmus(outAlign), lmuIds(outAlign){
             auto colnames = std::vector<std::string>{
-                "ID",
+                "ID", "lmuID", "unitID",
                 "curBaHa", "curBaAc", "curTpHa", "curTpAc", "curMCS", "curCC",
                 "refBaHa", "refBaAc", "refTpHa", "refTpAc", "refMCS", "refCC",
                 "trtBaHa", "trtBaAc", "trtTpHa", "trtTpAc", "trtMCS", "trtCC",
                 "dbhMin", "dbhMax", "lmuCode"
             };
             auto types = std::vector<OGRFieldType>{
-                OFTInteger,
+                OFTInteger, OFTInteger, OFTInteger,
                 OFTReal, OFTReal, OFTReal, OFTReal, OFTReal, OFTReal,
                 OFTReal, OFTReal, OFTReal, OFTReal, OFTReal, OFTReal,
                 OFTReal, OFTReal, OFTReal, OFTReal, OFTReal, OFTReal,
@@ -87,6 +87,10 @@ namespace rxtools {
 
             atts.addRow();
             atts.setIntegerField(atts.nFeature()-1, "ID", thisId);
+            lapis::cell_t lmuId = thisId / 10000;
+            lapis::cell_t unitId = thisId % 10000;
+            atts.setIntegerField(atts.nFeature() - 1, "lmuID", lmuId);
+            atts.setIntegerField(atts.nFeature() - 1, "unitID", unitId);
             atts.setRealField(atts.nFeature() - 1, "curBaHa", rx.currentStructure.ba);
             atts.setRealField(atts.nFeature() - 1, "curBaAc", rx.currentStructure.ba * 4.356);
             atts.setRealField(atts.nFeature() - 1, "curTpHa", rx.currentStructure.tph);

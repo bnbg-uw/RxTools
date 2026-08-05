@@ -44,7 +44,7 @@ namespace rxtools {
             std::string terrain = "moderate"
             );
 
-        void subdivideLmus(std::string climateClassPath, int nThread);
+        void subdivideLmus(std::string climateClassPath, int nThread, bool noClimateClasses = false);
         int getIndex(int n);
         void divideLmusThread(int& sofar, std::mutex& mut, std::unordered_map<lapis::cell_t, int>& regionArea, lapis::Raster<lapis::cell_t>& lmus, lapis::Raster<lapis::cell_t>& newlmus, const int thisThread);
 
