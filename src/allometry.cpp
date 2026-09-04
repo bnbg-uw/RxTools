@@ -77,8 +77,14 @@ namespace rxtools::allometry {
                     }
                 }
                 
+                auto ncol = csv.get_col_names().size();
+                size_t rown = 0;
                 for(auto& row : csv) {
+                    ++rown;
                     try {
+                        if (row.size() != ncol) {
+                            continue;
+                        }
                         std::string plot = row[plotID].get<>();
                         if (plots.count(plot) == 0) { //not one of the plots we're using
                             continue;

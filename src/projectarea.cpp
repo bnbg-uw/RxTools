@@ -10,17 +10,47 @@ namespace rxtools {
             throw std::runtime_error("Unsupported processed folder type");
         }
 
-        projectPoly = lapis::VectorDataset<lapis::MultiPolygon>(projectPolygonPath);
+        try {
+            projectPoly = lapis::VectorDataset<lapis::MultiPolygon>(projectPolygonPath);
+        }
+        catch (const std::exception& e) {
+            std::cerr << "Error reading project polygon: " << e.what() << "\n";
+            throw;
+        }
         if (!projectPoly.crs().isConsistent(lidarDataset->crs()))
             projectPoly.projectInPlace(lidarDataset->crs());
 
-        auto mask = lapis::Raster<int>(processedfolder::stringOrThrow(lidarDataset->maskRaster()));
+        auto mr = lidarDataset->maskRaster();
+        if (!mr) {
+            std::cerr << "No mask raster available in projectarea construction. Aborting.\n";
+            throw std::runtime_error("No mask raster available in projectarea construction");
+        }
+
+        lapis::Raster<int> mask;
+        try {
+            mask = lapis::Raster<int>(mr.value().string());
+        }
+        catch (const std::exception& e) {
+            std::cerr << "Error reading mask raster: " << e.what() << "\n";
+            throw;
+        }
+
         mask = lapis::cropRaster(mask, projectPoly.extent(), lapis::SnapType::out);
 
         std::cout << "\t\tReading and resampling climate layers...";
-        aet = lapis::resampleRaster(lapis::Raster<double>(aetPath), mask, lapis::ExtractMethod::bilinear);
-        cwd = lapis::resampleRaster(lapis::Raster<double>(cwdPath), mask, lapis::ExtractMethod::bilinear);
-        tmn = lapis::resampleRaster(lapis::Raster<double>(tmnPath), mask, lapis::ExtractMethod::bilinear);
+
+        try {
+            aet = lapis::Raster<double>(aetPath);
+            cwd = lapis::Raster<double>(cwdPath);
+            tmn = lapis::Raster<double>(tmnPath);
+        }
+        catch (const std::exception& e) {
+            std::cerr << "Error reading climate layers. Aborting.\n";
+            throw;
+        }
+        aet = lapis::resampleRaster(aet, mask, lapis::ExtractMethod::bilinear);
+        cwd = lapis::resampleRaster(cwd, mask, lapis::ExtractMethod::bilinear);
+        tmn = lapis::resampleRaster(tmn, mask, lapis::ExtractMethod::bilinear);
         std::cout << tmnPath << "\n";
 
         if (lmuPath.empty()) {
@@ -32,7 +62,13 @@ namespace rxtools {
         else {
             // check extents etc...
             std::cout << "\t\tReading LMU raster...";
-            lmuRaster = lapis::Raster<lapis::cell_t>(lmuPath);
+            try {
+                lmuRaster = lapis::Raster<lapis::cell_t>(lmuPath);
+            }
+            catch (const std::exception& e) {
+                std::cerr << "Error reading LMU raster: " << e.what() << "\n";
+                throw;
+            }
             if (!lmuRaster.crs().isConsistent(mask.crs()))
                 lmuRaster = lapis::resampleRaster(lmuRaster, mask, lapis::ExtractMethod::near);
             else {
@@ -98,14 +134,24 @@ namespace rxtools {
         int tpiDist = 500;
         int aspDist = 135;
         // create ridge groups
-        auto tpi = lapis::Raster<double>(processedfolder::stringOrThrow(lds->tpi(tpiDist, lapis::linearUnitPresets::meter)));
+        auto tpiPath = lds->tpi(tpiDist, lapis::linearUnitPresets::meter);
+        if (!tpiPath) {
+            std::cerr << "TPI path not found for distance " << tpiDist << ". Aborting.\n";
+            throw std::runtime_error("TPI path not found");
+        }
+        auto tpi = lapis::Raster<double>(tpiPath.value().string());
         tpi = lapis::cropRaster(tpi, aet, lapis::SnapType::out);
         tpi.maskByVector(projectPoly);
         if (lds->type() == processedfolder::RunType::fusion) {
             tpi = tpi / 100; //technically, tpi needs to be converted to metric if elevation is in feet, but thats a you problem later...
         }
 
-        auto aspect = lapis::Raster<double>(processedfolder::stringOrThrow(lds->aspect(aspDist, lapis::linearUnitPresets::meter)));
+        auto aspPath = lds->aspect(aspDist, lapis::linearUnitPresets::meter);
+        if (!aspPath) {
+            std::cerr << "Aspect path not found for distance " << aspDist << ". Aborting.\n";
+            throw std::runtime_error("Aspect path not found");
+        }
+        auto aspect = lapis::Raster<double>(aspPath.value().string());
         aspect = lapis::cropRaster(aspect, aet, lapis::SnapType::out);
         aspect.maskByVector(projectPoly);
 
@@ -406,12 +452,75 @@ namespace rxtools {
             if (!lidarDataset->watershedPolygons(i).has_value())
                 continue;
 
+            auto path = lidarDataset->watershedPolygons(i);
+            if (!path) {
+                std::cerr << "No watershed polygons for tile " << i << ". Skipping.\n";
+                continue;
+            }
             auto d = lapis::VectorDataset<lapis::MultiPolygon>(lidarDataset->watershedPolygons(i).value().string());
 
             #pragma omp critical
             {
                 pts.push_back(std::make_pair(e.value(), TaoList(d, getters)));
             }
+        }
+        allTaos = pts;
+        allTaosInit = true;
+    }
+
+    void ProjectArea::setStubTaos(std::string taoStubPath, std::optional<lapis::coord_t> fixedRadiusMeters) {
+        if (allTaosInit)
+            throw std::runtime_error("Taos have already been initialized");
+
+        lapis::coord_t fixedRadius = -1;
+        if (fixedRadiusMeters.has_value()) {
+            fixedRadius = lapis::linearUnitPresets::meter.convertOneFromThis(fixedRadiusMeters.value(), lidarDataset->units());
+        }
+
+        auto coordGetter = [](const lapis::ConstFeature<lapis::Point>& ft)->lapis::CoordXY {
+            return { ft.getGeometry().x(), ft.getGeometry().y()};
+            };
+        auto heightGetter = [](const lapis::ConstFeature<lapis::Point>& ft)->double {
+            return ft.getNumericField<lapis::coord_t>("height");
+            };
+        auto areaGetter = [](const lapis::ConstFeature<lapis::Point>& ft)->double {
+            return ft.getNumericField<lapis::coord_t>("area");
+            };
+
+        std::function<lapis::coord_t(const lapis::ConstFeature<lapis::Point>&)> radiusGetter;
+        if (fixedRadiusMeters) {
+            radiusGetter =
+                lapis::lico::FixedRadius<lapis::VectorDataset<lapis::Point>>(fixedRadius);
+        }
+        else {
+            radiusGetter =
+                [ag = areaGetter](const lapis::ConstFeature<lapis::Point>& ft) -> lapis::coord_t {
+                return sqrt(ag(ft) / M_PI);
+                };
+        }
+
+        auto dbhGetter = [](const lapis::ConstFeature<lapis::Point>& ft)->double {
+            return ft.getNumericField<lapis::coord_t>("dbh");
+            };
+
+        rxtools::TaoGetters<lapis::VectorDataset<lapis::Point>> getters = rxtools::TaoGetters<lapis::VectorDataset<lapis::Point>>(
+            lapis::lico::alwaysAdd<lapis::VectorDataset<lapis::Point>>,
+            coordGetter,
+            heightGetter,
+            radiusGetter,
+            areaGetter,
+            //TODO: at some point it would be good to not implicitly assume height units are not in meters.
+            dbhGetter
+        );
+
+        std::vector<std::pair<lapis::Extent, TaoList>> pts{};
+        try {
+            auto d = lapis::VectorDataset<lapis::Point>(taoStubPath);
+            pts.push_back(std::make_pair(d.extent(), TaoList(d, getters)));
+        }
+        catch (const std::exception& e) {
+            std::cerr << "Error reading tao stub: " << e.what() << "\n";
+            throw;
         }
         allTaos = pts;
         allTaosInit = true;
