@@ -33,5 +33,6 @@
 
 build/
 /imgui.ini
-/src/test/testfiles/output/
-/src/test/TestData/
+/src/lapisgis/
+/src/processedfolder/
+/src/lico/

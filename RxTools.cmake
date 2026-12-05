@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+cmake_policy(SET CMP0167 NEW)
 
 set(RXTOOLS_DIR ${CMAKE_CURRENT_LIST_DIR})
 
