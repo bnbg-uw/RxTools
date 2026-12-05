@@ -44,15 +44,12 @@ namespace rxtools {
         };
 
         StructureSummary(const TaoList& taos, const lapis::Alignment& unitAlign, double areaHa) {
-            std::cout << "ssa\n";
             lapis::lico::GraphLico g{ unitAlign };
-            std::cout << "ssb\n";
 
             for (size_t i = 0; i < taos.size(); ++i) {
                 g.addTAO(taos.node(i), lapis::lico::NodeStatus::on);
             }
 
-            std::cout << "ssc\n";
             try {
                 mcs = 0;
                 cc = 0;
@@ -114,7 +111,7 @@ namespace rxtools {
     private:
         //MCS look up table to clump size distribution from Sean Jeronimo.
         //Columns: Mcs Min, Mcs Max, 1,  2to4, 5to9, 10to14, 15to29, 30+
-        double mcsTable[28][8] = {
+        static constexpr double mcsTable[29][8] = {
             {1,    1.25, 0.94, 0,    0,    0,    0.06, 0},
             {1.25, 1.5,  0.69, 0,    0,    0.02, 0.29, 0},
             {1.5,  1.75, 0.6,  0,    0.02, 0.01, 0.37, 0},
@@ -129,6 +126,7 @@ namespace rxtools {
             {3.75, 4,    0.36, 0.05, 0.18, 0.01, 0.37, 0.03},
             {4,    4.25, 0.33, 0.05, 0.21, 0.03, 0.35, 0.03},
             {4.25, 4.5,  0.33, 0.05, 0.2,  0,    0.37, 0.05},
+            {4.5,  4.75, 0.3,  0.09, 0.18, 0,    0.38, 0.05},
             {4.75, 5,    0.3,  0.07, 0.2,  0.01, 0.36, 0.06},
             {5,    6,    0.29, 0.09, 0.21, 0.03, 0.31, 0.07},
             {6,    7,    0.24, 0.1,  0.21, 0.02, 0.34, 0.09},

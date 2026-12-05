@@ -2,7 +2,6 @@
 
 namespace rxtools {
     RxUnit::RxUnit(lapis::Raster<lapis::cell_t> mask, const TaoList& tl) : unitMask(mask) {
-        std::cout << "1\n";
         for (lapis::cell_t i = 0; i < mask.ncell(); ++i) {
             if (unitMask[i].has_value()) {
                 areaHa += unitMask.xres() * unitMask.yres();
@@ -12,19 +11,16 @@ namespace rxtools {
         auto conv = mask.crs().getXYLinearUnits()->convertOneFromThis(1, lapis::linearUnitPresets::meter);
         areaHa *= conv * conv;
         areaHa /= 10000.0;
-        std::cout << "2\n";
 
         taos = TaoList(tl.crs());
+        treatedTaos = TaoList(tl.crs());
+
         for (int i = 0; i < tl.size(); i++) {
             if (unitMask.extract(tl.x(i), tl.y(i), lapis::ExtractMethod::near).has_value())
                 taos.addTao(tl.xy(i), tl.height(i), tl.radius(i), tl.area(i), tl.dbh(i));
         }
-        std::cout << "3\n";
 
-        std::cout << "Rxunit taos size: " << taos.size() << "\n";
         currentStructure = StructureSummary(taos, unitMask, areaHa);
-        std::cout << "4\n";
-
     }
 
     std::pair<StructureSummary, StructureSummary> RxUnit::getVirtualMinMax(std::default_random_engine dre, double bbDbh) {
@@ -97,12 +93,12 @@ namespace rxtools {
         std::cout << numCurrent << " : " << denCurrent << "\n";
         for (int i = 0; i < 5; ++i) {
             lapis::lico::GraphLico g2{ a };
-            for (size_t i = 0; i < taos.size(); ++i) {
-                if (taos.dbh(i) > bbDbh) {
-                    g2.addTAO(taos.node(i), lapis::lico::NodeStatus::on);
+            for (size_t j = 0; j < taos.size(); ++j) {
+                if (taos.dbh(j) > bbDbh) {
+                    g2.addTAO(taos.node(j), lapis::lico::NodeStatus::on);
                 }
                 else {
-                    g2.addTAO(taos.node(i));
+                    g2.addTAO(taos.node(j));
                 }
             }
 
@@ -114,6 +110,9 @@ namespace rxtools {
             for (auto idx : idxs) {
                 std::unordered_set<size_t> adjClumps;
                 for (size_t adj : g2.nodes[idx].adjList) {
+                    if (g2.nodes[adj].status != lapis::lico::NodeStatus::on) {
+                        continue;
+                    }
                     if (adjClumps.count(g2.findAncestor(adj))) {
                         continue;
                     }

@@ -7,18 +7,19 @@ file(GLOB RXTOOLS_SOURCES
 	${RXTOOLS_DIR}/src/*.hpp
 	${RXTOOLS_DIR}/src/*.cpp)
 
-if(EXISTS "${RXTOOLS_DIR}/src/LapisGis/LapisGis.cmake")
-	include("${RXTOOLS_DIR}/src/LapisGis/LapisGis.cmake")
-	include("${RXTOOLS_DIR}/src/lico/lico.cmake")
-	include("${RXTOOLS_DIR}/src/ProcessedFolder/ProcessedFolder.cmake")
-else()
+if(EXISTS "${RXTOOLS_DIR}/../LapisGis/LapisGis.cmake")
 	include("${RXTOOLS_DIR}/../LapisGis/LapisGis.cmake")
 	include("${RXTOOLS_DIR}/../lico/lico.cmake")
 	include("${RXTOOLS_DIR}/../ProcessedFolder/ProcessedFolder.cmake")
+else()
+	include("${RXTOOLS_DIR}/src/LapisGis/LapisGis.cmake")
+	include("${RXTOOLS_DIR}/src/lico/lico.cmake")
+	include("${RXTOOLS_DIR}/src/ProcessedFolder/ProcessedFolder.cmake")
 endif()
 
 find_package(Eigen3 REQUIRED)
 find_package(Boost REQUIRED COMPONENTS program_options)
+find_package(OpenMP REQUIRED)
 
 set(RXTOOLS_EXTERNAL_INCLUDES
 	${Eigen_INCLUDE_DIRS}
@@ -49,6 +50,7 @@ target_link_libraries(RxTools
         ${PROCESSEDFOLDER_LINKS}
         Eigen3::Eigen
         Boost::program_options
+	OpenMP::OpenMP_CXX
 )
 target_precompile_headers(RxTools PRIVATE ${RXTOOLS_DIR}/src/rxtools_pch.hpp)
 

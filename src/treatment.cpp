@@ -3,6 +3,14 @@
 namespace rxtools {
     using ns = lapis::lico::NodeStatus;
 
+    namespace {
+        struct ThinCandidate {
+            size_t index;
+            double dbh;
+            double ba;
+        };
+    }
+
     void Treatment::obligateIdx(TaoList& tl, std::vector<treatmentDecision>& treeStatus, std::vector<size_t>& treeIdx, size_t& focalIdx, std::unordered_set<size_t>& keepSet) {
         std::vector<size_t> testIdx; //These are idx in the total dataset to test as focals.
         
@@ -22,6 +30,9 @@ namespace rxtools {
         // Since we pass keepSet by reference, it will be updated with the new taos as we go.
     }
 
+    //maxClumpSize stuff is commented out now because it is not used in this algorithm.
+    //I left it in so if we ever decide to wire that stuff in, we know where it has to be.
+    //We need to double check the maxparent idx routing though to ensure it is tracked correctly.
     std::tuple<TaoList, TaoList, treatmentResult> Treatment::doTreatment(
         RxUnit rx, double dbhMin, double dbhMax, lapis::coord_t maxCrown,
         bool intermediates, std::string intermediatespath) 
@@ -106,6 +117,7 @@ namespace rxtools {
 
         treatmentResult result = treatmentResult::success;
         if (currentba > targetba) result = treatmentResult::diameterFailure;
+
         //std::cout << "start of while loop: " << sofar << " " << sample.size() << " " << currentba << " " << targetba << "\n";
         while (sofar < sample.size() && currentba < targetba) {
             size_t seedTao = sample[sofar];
@@ -116,9 +128,10 @@ namespace rxtools {
             }
 
             sofar++;
+            //For now, using the slow but precise calculation. Will test how far off the approximation is and possible switch which one we use
             //int approxMaxClump = g.maxClumpSizeApprox(seedTao);
             int exactMaxClump = g.maxClumpSizeExact(seedTao);
-            int maxClump = exactMaxClump; //For now, using the slow but precise calculation. Will test how far off the approximation is and possible switch which one we use
+            int maxClump = exactMaxClump; 
             int minClump = g.peekClumpSize(seedTao);
 
             //std::cout << "maxclump " << exactMaxClump << "minclump " << minClump << "sofar: " << sofar << "\n";
@@ -141,7 +154,7 @@ namespace rxtools {
                 }
             }
             if (bwSum == 0) { // this TAO belongs to a clump so small or so large that it can't contribute to the bins that need more trees
-                g.maxClumpSizeApprox(seedTao)--;
+                //g.maxClumpSizeApprox(seedTao)--;
                 g.cutTAO(seedTao);
                 continue;
             }
@@ -227,12 +240,12 @@ namespace rxtools {
             } //While(seedNode.clumpSize() > targN)
 
             //Cut the adjacent TAOs
-            g.maxClumpSizeApprox(seedTao) -= g.clumpSize(seedTao);
+            //g.maxClumpSizeApprox(seedTao) -= g.clumpSize(seedTao);
             for (size_t idx : inClump) {
                 for (size_t adj : g.nodes[idx].adjList) {
                     if (g.nodes[adj].status == ns::off) {
                         g.cutTAO(adj);
-                        g.maxClumpSizeApprox(seedTao)--;
+                        //g.maxClumpSizeApprox(seedTao)--;
                     }
                 }
             }
@@ -331,6 +344,78 @@ namespace rxtools {
                 }
             }
         }
+
+        return std::tuple(keep, cut, result);
+    }
+
+    std::tuple<TaoList, TaoList, treatmentResult> Treatment::thinFromBelow(
+        RxUnit rx, double dbhMax, bool intermediates, std::string intermediatespath)
+    {
+        const double targetba = rx.targetStructure.ba * rx.areaHa;
+        TaoList keep(rx.taos.crs());
+        TaoList cut(rx.taos.crs());
+
+        std::vector<ThinCandidate> eligible;
+        double retainedAboveLimitBa = 0;
+        double currentba = 0;
+
+        for (size_t i = 0; i < rx.taos.size(); ++i) {
+            const auto node = rx.taos.node(i);
+            currentba += node.ba;
+            if (rx.taos.dbh(i) > dbhMax) {
+                retainedAboveLimitBa += node.ba;
+            }
+            else {
+                eligible.push_back(ThinCandidate{ i, rx.taos.dbh(i), node.ba });
+            }
+        }
+
+        std::sort(eligible.begin(), eligible.end(), [](const ThinCandidate& lhs, const ThinCandidate& rhs) {
+            if (lhs.dbh == rhs.dbh) {
+                return lhs.index < rhs.index;
+            }
+            return lhs.dbh < rhs.dbh;
+        });
+
+        std::vector<bool> isCut(rx.taos.size(), false);
+        treatmentResult result = treatmentResult::success;
+        if (retainedAboveLimitBa > targetba) {
+            result = treatmentResult::diameterFailure;
+            for (const auto& tree : eligible) {
+                isCut[tree.index] = true;
+            }
+        }
+        else {
+            for (const auto& tree : eligible) {
+                if (currentba - tree.ba < targetba) {
+                    break;
+                }
+                currentba -= tree.ba;
+                isCut[tree.index] = true;
+            }
+        }
+
+        for (size_t i = 0; i < rx.taos.size(); ++i) {
+            TaoList& out = isCut[i] ? cut : keep;
+            out.addTao(rx.taos.xy(i),
+                rx.taos.height(i),
+                rx.taos.radius(i),
+                rx.taos.area(i),
+                rx.taos.dbh(i));
+        }
+
+        if (intermediates) {
+            rx.taos.writeCsv(intermediatespath + "-1.csv");
+
+            std::ofstream targetstream(intermediatespath + "targets.csv");
+            targetstream << std::setprecision(std::numeric_limits<double>::max_digits10);
+            targetstream << "target_ba,current_ba,result\n";
+            targetstream << targetba << "," << currentba << "," << static_cast<int>(result) << "\n";
+            targetstream.close();
+
+            keep.writeCsv(intermediatespath + "0.csv");
+        }
+
         return std::tuple(keep, cut, result);
     }
 
@@ -413,15 +498,19 @@ namespace rxtools {
 
         Weights getWeightedOrderByRatios(lapis::lico::GraphLico& g, rxtools::StructureSummary targets, double area, std::default_random_engine& dre) {
 
-            auto targettph = (targets.ba * area * 10000) / (targets.tph * area);
-            auto targetcc =  (targets.ba * area * 10000) / (targets.cc * 10000 * area);
+            if (targets.cc == 0 || targets.tph == 0) {
+                throw std::runtime_error("Cannot use getWeightedOrderByRatios if target cc or tph is 0");
+            }
+            auto targettph = targets.ba / targets.tph;
+            auto targetcc = targets.ba / (targets.cc * 10000);
 
             std::vector<double> weights(g.nodes.size(), 0.);
             for (size_t i = 0; i < g.nodes.size(); ++i) {
                 double thisba = g.nodes[i].dbh / 2 / 100;
                 thisba *= thisba;
                 thisba *= M_PI;
-                weights[i] = std::abs(thisba - targettph) + std::abs(thisba / g.nodes[i].area - targetcc);
+                double score = std::abs(thisba - targettph) / std::max(std::abs(targettph), 1e-9) + std::abs(thisba / g.nodes[i].area - targetcc) / std::max(std::abs(targetcc), 1e-9);
+                weights[i] = 1.0 / std::max(score, 1e-9);
             }
             std::vector<weightedNode> nodes(g.nodes.size());
             totalWeight(nodes, weights);
