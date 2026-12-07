@@ -1,4 +1,4 @@
-SET vcpkg=C:\vcpkg
+SET vcpkg=F:\vcpkg
 SET triplet=x64-windows
 SETLOCAL
 
@@ -38,4 +38,4 @@ pushd build
 cmake .. -DCMAKE_TOOLCHAIN_FILE=%vcpkg%\scripts\buildsystems\vcpkg.cmake -DVCPKG_TARGET_TRIPLET=%triplet%
 popd
 
-build\rxtools.sln
+build\rxtools.slnx

@@ -44,7 +44,7 @@ namespace rxtools {
             cwd = lapis::Raster<double>(cwdPath);
             tmn = lapis::Raster<double>(tmnPath);
         }
-        catch (const std::exception& e) {
+        catch (const std::exception&) {
             std::cerr << "Error reading climate layers. Aborting.\n";
             throw;
         }
